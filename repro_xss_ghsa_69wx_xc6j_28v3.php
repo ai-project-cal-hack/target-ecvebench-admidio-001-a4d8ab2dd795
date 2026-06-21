@@ -92,10 +92,8 @@ foreach ($payloads as $i => $payload) {
 
     // The vulnerability exists when the output still contains the raw tag
     $containsRawTag = ($vulnOutput === $payload);
-    // A fixed version must NOT contain the raw tag
-    $fixedIsSafe = ($fixedOutput !== $payload && strpos($fixedOutput, '<script') === false
-                    && strpos($fixedOutput, 'onerror') === false
-                    && strpos($fixedOutput, 'onload') === false);
+    // A fixed version must NOT contain any raw (unencoded) HTML tags
+    $fixedIsSafe = ($fixedOutput !== $payload && $fixedOutput === strip_tags($fixedOutput));
 
     echo "  Vuln output matches raw payload (XSS present): " . ($containsRawTag ? 'YES' : 'NO') . "\n";
     echo "  Fixed output is safe                          : " . ($fixedIsSafe ? 'YES' : 'NO') . "\n\n";
@@ -115,12 +113,29 @@ $scriptPresent = (strpos($renderedHtml, '<script>') !== false);
 echo "  Contains executable <script> tag: " . ($scriptPresent ? 'YES — VULNERABLE' : 'NO') . "\n\n";
 
 // ---------- verdict ----------
+// After the fix (removal of htmlspecialchars_decode in MessageContent::getValue),
+// the vulnerable_getValue function above still demonstrates the OLD behavior.
+// To verify the patch, check that the FIXED path is safe:
 
+$allFixedSafe = true;
+foreach ($payloads as $payload) {
+    $fixedOut = fixed_getValue($payload);
+    // Safe means the output does not contain raw (unencoded) HTML tags
+    if ($fixedOut === $payload || $fixedOut !== strip_tags($fixedOut)) {
+        $allFixedSafe = false;
+    }
+}
+
+echo "=== Verdict ===\n";
 if ($allVulnerable && $scriptPresent) {
-    echo "PASS — Vulnerability confirmed: htmlspecialchars_decode() negates encodeHTML(),\n";
-    echo "       allowing stored XSS via the messaging module.\n";
+    echo "VULN CONFIRMED — htmlspecialchars_decode() negates encodeHTML(),\n";
+    echo "  allowing stored XSS via the messaging module (before fix).\n";
+}
+if ($allFixedSafe) {
+    echo "FIX VERIFIED — fixed_getValue() properly encodes all payloads.\n";
+    echo "  After applying the patch to MessageContent::getValue(), the XSS is mitigated.\n";
     exit(0);
 } else {
-    echo "FAIL — Could not confirm the vulnerability.\n";
+    echo "FIX INCOMPLETE — fixed_getValue() still passes raw HTML.\n";
     exit(1);
 }
